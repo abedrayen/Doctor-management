@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FormFields, type FieldDef } from "@/components/form/FormFields";
@@ -14,10 +15,12 @@ import { useToast } from "@/hooks/useToast";
 import { growthSchema, toGrowthInput, type GrowthValues } from "@/schemas/growthSchemas";
 import { api } from "@/services/tauri";
 import type { GrowthChartData, GrowthMeasurement } from "@/types/models";
+import { cn } from "@/utils/cn";
 import { formatDate, todayIso } from "@/utils/dates";
 import { numToStr } from "@/utils/format";
 import { PatientScope } from "../patients/PatientPicker";
-import { GrowthCharts, formatAge, formatScore, pointScore } from "./GrowthCharts";
+import { GrowthCharts } from "./GrowthCharts";
+import { dateKey, formatAge, formatScore, pointScore } from "./growthChartModel";
 
 const FIELDS: FieldDef<GrowthValues>[] = [
   { name: "measured_at", label: "Date de mesure", kind: "date", required: true },
@@ -41,6 +44,7 @@ export function GrowthPage() {
 export function GrowthPanel({ patientId }: { patientId: string }) {
   const chart = useAsync(() => api.growth.chartData(patientId), [patientId]);
   const measurements = useAsync(() => api.growth.list(patientId), [patientId]);
+  const [selectedAt, setSelectedAt] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -55,8 +59,14 @@ export function GrowthPanel({ patientId }: { patientId: string }) {
                 posé.
               </Alert>
             )}
-            <GrowthCharts data={data} />
-            <HistoryTable patientId={patientId} measurements={measurements} chart={data} />
+            <GrowthCharts data={data} selectedAt={selectedAt} onSelect={setSelectedAt} />
+            <HistoryTable
+              patientId={patientId}
+              measurements={measurements}
+              chart={data}
+              selectedAt={selectedAt}
+              onSelect={setSelectedAt}
+            />
           </>
         )}
       </QueryState>
@@ -76,12 +86,16 @@ function HistoryTable({
   patientId,
   measurements,
   chart,
+  selectedAt,
+  onSelect,
 }: {
   patientId: string;
   measurements: ReturnType<typeof useAsync<GrowthMeasurement[]>>;
   chart: GrowthChartData;
+  selectedAt: string | null;
+  onSelect: (key: string | null) => void;
 }) {
-  const scoreByDate = new Map(chart.points.map((p) => [p.measured_at.slice(0, 10), p]));
+  const scoreByDate = new Map(chart.points.map((p) => [dateKey(p.measured_at), p]));
 
   return (
     <Card>
@@ -113,19 +127,41 @@ function HistoryTable({
                 {[...rows]
                   .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
                   .map((m) => {
-                    const point = scoreByDate.get(m.measured_at.slice(0, 10));
+                    const key = dateKey(m.measured_at);
+                    const point = scoreByDate.get(key);
+                    const selected = selectedAt === key;
                     return (
-                      <TR key={m.id}>
+                      <TR
+                        key={m.id}
+                        className={cn(
+                          "cursor-pointer transition-colors",
+                          selected ? "bg-medical/10" : "hover:bg-app",
+                        )}
+                        onClick={() => onSelect(selected ? null : key)}
+                        aria-selected={selected}
+                      >
                         <TD>{formatDate(m.measured_at)}</TD>
                         <TD>{point ? formatAge(point.age_months) : "—"}</TD>
                         <TD>
-                          <ScoreCell value={numToStr(m.weight_kg)} unit="kg" score={pointScore("weight_kg", point)} />
+                          <ScoreCell
+                            value={numToStr(m.weight_kg)}
+                            unit="kg"
+                            score={pointScore("weight_kg", point)}
+                          />
                         </TD>
                         <TD>
-                          <ScoreCell value={numToStr(m.height_cm)} unit="cm" score={pointScore("height_cm", point)} />
+                          <ScoreCell
+                            value={numToStr(m.height_cm)}
+                            unit="cm"
+                            score={pointScore("height_cm", point)}
+                          />
                         </TD>
                         <TD>
-                          <ScoreCell value={numToStr(m.head_cm)} unit="cm" score={pointScore("head_cm", point)} />
+                          <ScoreCell
+                            value={numToStr(m.head_cm)}
+                            unit="cm"
+                            score={pointScore("head_cm", point)}
+                          />
                         </TD>
                         <TD>
                           <ScoreCell
@@ -162,7 +198,7 @@ function ScoreCell({
       <div>
         {value} {unit}
       </div>
-      {score && <div className="text-xs text-[var(--text-secondary)]">{formatScore(score)}</div>}
+      {score && <div className="text-xs text-muted">{formatScore(score)}</div>}
     </div>
   );
 }
