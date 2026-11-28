@@ -7,6 +7,8 @@ import {
   formatAge,
   formatDelta,
   formatScore,
+  formatYTick,
+  yTicks,
   type ChartRow,
 } from "./growthChartModel";
 
@@ -22,6 +24,30 @@ describe("growth format helpers", () => {
   it("formats z-score and percentile", () => {
     expect(formatScore({ z: 0.207, percentile: 58.2 })).toBe("z = 0.21 · P58");
     expect(formatScore(undefined)).toBe("—");
+  });
+});
+
+describe("y axis ticks", () => {
+  it("places weight ticks on the chosen step", () => {
+    const ticks = yTicks("weight_kg", [3.1, 7.2]);
+    expect(ticks).toBeDefined();
+    const step = ticks![1] - ticks![0];
+    expect(step).toBe(0.5);
+    expect(ticks!.every((t) => Math.abs(t / step - Math.round(t / step)) < 1e-6)).toBe(true);
+    expect(ticks!.every((t) => t >= 3.1 && t <= 7.2)).toBe(true);
+    expect(formatYTick("weight_kg", 10)).toBe("10");
+    expect(formatYTick("weight_kg", 10.5)).toBe("10.5");
+  });
+
+  it("uses whole centimeters for height and head circumference", () => {
+    const height = yTicks("height_cm", [46.2, 98.4]);
+    const head = yTicks("head_cm", [31.4, 51.8]);
+    expect(height?.every((t) => Number.isInteger(t))).toBe(true);
+    expect(head?.every((t) => Number.isInteger(t))).toBe(true);
+    expect(height!.every((t) => t >= 46.2 && t <= 98.4)).toBe(true);
+    expect(head!.every((t) => t >= 31.4 && t <= 51.8)).toBe(true);
+    expect(formatYTick("height_cm", 75.2)).toBe("75");
+    expect(formatYTick("head_cm", 46.6)).toBe("47");
   });
 });
 

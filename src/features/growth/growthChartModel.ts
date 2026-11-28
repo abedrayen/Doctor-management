@@ -13,19 +13,21 @@ export interface ChartRow {
   score?: GrowthScore;
   sd_m3?: number;
   sd_m2?: number;
-  sd_m1?: number;
   sd_0?: number;
-  sd_p1?: number;
   sd_p2?: number;
   sd_p3?: number;
-  /** Transparent stack base for −2…+2 band. */
-  band_outer_base?: number;
-  /** Height of −2…+2 corridor (sd_p2 − sd_m2). */
-  band_outer?: number;
-  /** Transparent stack base for −1…+1 band. */
-  band_inner_base?: number;
-  /** Height of −1…+1 corridor (sd_p1 − sd_m1). */
-  band_inner?: number;
+  /** Stack base at the Y-axis minimum. */
+  band_low_base?: number;
+  /** Height from the Y minimum up to −3 ET (red). */
+  band_low?: number;
+  /** Height from −3 ET to −2 ET (orange). */
+  band_orange_low?: number;
+  /** Height of the −2…+2 corridor (green). */
+  band_green?: number;
+  /** Height from +2 ET to +3 ET (orange). */
+  band_orange_high?: number;
+  /** Height from +3 ET up to the Y maximum (red). */
+  band_high?: number;
 }
 
 export type AgeRangePreset = "0-24" | "0-60" | "all";
@@ -45,9 +47,7 @@ export const SD_LINES: {
 }[] = [
   { key: "sd_m3", name: "−3 ET", stroke: "var(--danger)", width: 1 },
   { key: "sd_m2", name: "−2 ET", stroke: "var(--warning)", width: 1 },
-  { key: "sd_m1", name: "−1 ET", stroke: "var(--text-secondary)", width: 1 },
   { key: "sd_0", name: "Médiane", stroke: "var(--medical)", width: 1.5 },
-  { key: "sd_p1", name: "+1 ET", stroke: "var(--text-secondary)", width: 1 },
   { key: "sd_p2", name: "+2 ET", stroke: "var(--warning)", width: 1 },
   { key: "sd_p3", name: "+3 ET", stroke: "var(--danger)", width: 1 },
 ];
@@ -81,15 +81,9 @@ export function buildRows(metric: GrowthMetric, data: GrowthChartData): ChartRow
     Object.assign(rowAt(ref.age_months), {
       sd_m3: ref.sd_m3,
       sd_m2: ref.sd_m2,
-      sd_m1: ref.sd_m1,
       sd_0: ref.sd_0,
-      sd_p1: ref.sd_p1,
       sd_p2: ref.sd_p2,
       sd_p3: ref.sd_p3,
-      band_outer_base: ref.sd_m2,
-      band_outer: ref.sd_p2 - ref.sd_m2,
-      band_inner_base: ref.sd_m1,
-      band_inner: ref.sd_p1 - ref.sd_m1,
     });
   });
 
@@ -134,6 +128,70 @@ export function yDomain(rows: ChartRow[]): [number, number] | ["auto", "auto"] {
   const max = Math.max(...vals);
   const pad = (max - min) * 0.06 || 1;
   return [min - pad, max + pad];
+}
+
+export type YDomain = [number, number] | ["auto", "auto"];
+
+function isAutoDomain(domain: YDomain): domain is ["auto", "auto"] {
+  return domain[0] === "auto";
+}
+
+/** Step that yields roughly 6–12 ticks inside the visible span. */
+function yStep(metric: GrowthMetric, span: number): number {
+  if (metric === "height_cm" || metric === "head_cm") {
+    if (span > 60) return 10;
+    if (span > 30) return 5;
+    if (span > 12) return 2;
+    return 1;
+  }
+  if (span > 16) return 2;
+  if (span > 6) return 1;
+  return 0.5;
+}
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+/** Round ticks inside the domain. Undefined when the scale is automatic. */
+export function yTicks(metric: GrowthMetric, domain: YDomain): number[] | undefined {
+  if (isAutoDomain(domain)) return undefined;
+  const [min, max] = domain;
+  if (!(max > min)) return undefined;
+  const step = yStep(metric, max - min);
+  const decimals = step < 1 ? 1 : 0;
+  const start = Math.ceil((min - 1e-9) / step) * step;
+  const count = Math.floor((max - start) / step + 1e-9);
+  if (count < 0) return undefined;
+  const ticks: number[] = [];
+  for (let i = 0; i <= count; i++) ticks.push(roundTo(start + i * step, decimals));
+  return ticks;
+}
+
+/** Axis text: whole centimeters, at most one decimal for kg and BMI. */
+export function formatYTick(metric: GrowthMetric, value: number): string {
+  if (metric === "height_cm" || metric === "head_cm") return String(Math.round(value));
+  const rounded = roundTo(value, 1);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** Zone heights stacked from the Y minimum: red, orange, green, orange, red. */
+export function applyZoneBands(rows: ChartRow[], domain: YDomain): ChartRow[] {
+  if (isAutoDomain(domain)) return rows;
+  const [yMin, yMax] = domain;
+  return rows.map((r) => {
+    if (r.sd_m3 == null || r.sd_m2 == null || r.sd_p2 == null || r.sd_p3 == null) return r;
+    return {
+      ...r,
+      band_low_base: yMin,
+      band_low: r.sd_m3 - yMin,
+      band_orange_low: r.sd_m2 - r.sd_m3,
+      band_green: r.sd_p2 - r.sd_m2,
+      band_orange_high: r.sd_p3 - r.sd_p2,
+      band_high: yMax - r.sd_p3,
+    };
+  });
 }
 
 export function defaultAgePreset(points: GrowthPoint[]): AgeRangePreset {

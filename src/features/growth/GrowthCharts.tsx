@@ -4,6 +4,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Legend,
+  LabelList,
   Line,
   ResponsiveContainer,
   Tooltip,
@@ -21,6 +22,7 @@ import {
   type AgeRangePreset,
   type ChartRow,
   applyAgeRange,
+  applyZoneBands,
   availableMetrics,
   buildRows,
   dateKey,
@@ -30,12 +32,41 @@ import {
   formatAge,
   formatDelta,
   formatScore,
+  formatYTick,
   isDeviation,
   pointScore,
   pointValue,
   xDomainMax,
   yDomain,
+  yTicks,
 } from "./growthChartModel";
+
+const END_LABEL_KEYS = ["sd_m3", "sd_m2", "sd_p2", "sd_p3"] as const;
+type EndLabelKey = (typeof END_LABEL_KEYS)[number];
+const LABEL_GAP = 12;
+
+function lastLabeledIndex(rows: ChartRow[], key: EndLabelKey): number {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (typeof rows[i][key] === "number") return i;
+  }
+  return -1;
+}
+
+function placeEndLabel(placed: Map<string, number>, name: string, y: number): number {
+  const others = [...placed.entries()].filter(([key]) => key !== name).map(([, value]) => value);
+  let next = y;
+  for (let i = 0; i < 6; i++) {
+    const hit = others.find((p) => Math.abs(p - next) < LABEL_GAP);
+    if (hit == null) break;
+    next = next < hit ? hit - LABEL_GAP : hit + LABEL_GAP;
+  }
+  placed.set(name, next);
+  return next;
+}
+
+function isEndLabelKey(key: string): key is EndLabelKey {
+  return (END_LABEL_KEYS as readonly string[]).includes(key);
+}
 
 function CustomTooltip({
   active,
@@ -189,6 +220,17 @@ export function GrowthCharts({ data, selectedAt = null, onSelect }: GrowthCharts
   const rows = useMemo(() => applyAgeRange(buildRows(active, data), ageRange), [active, data, ageRange]);
   const xMax = xDomainMax(rows, ageRange);
   const yRange = useMemo(() => yDomain(rows), [rows]);
+  const chartRows = useMemo(() => applyZoneBands(rows, yRange), [rows, yRange]);
+  const ticks = useMemo(() => yTicks(active, yRange), [active, yRange]);
+  const endIndexes = useMemo(
+    () => ({
+      sd_m3: lastLabeledIndex(chartRows, "sd_m3"),
+      sd_m2: lastLabeledIndex(chartRows, "sd_m2"),
+      sd_p2: lastLabeledIndex(chartRows, "sd_p2"),
+      sd_p3: lastLabeledIndex(chartRows, "sd_p3"),
+    }),
+    [chartRows],
+  );
   const hasPatientPoints = rows.some((r) => r.value != null);
   const hasRefs = rows.some((r) => r.sd_0 != null);
   const selectedPoint = findPointByDate(data.points, selectedAt);
@@ -222,6 +264,8 @@ export function GrowthCharts({ data, selectedAt = null, onSelect }: GrowthCharts
     if (bestDist > 2) onSelect(null);
     else selectFromRow(best);
   };
+
+  const placedEndLabels = new Map<string, number>();
 
   if (!hasRefs && !hasPatientPoints) {
     return (
@@ -292,8 +336,8 @@ export function GrowthCharts({ data, selectedAt = null, onSelect }: GrowthCharts
         <div className="relative h-[min(420px,55vh)]">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
-              data={rows}
-              margin={{ top: 8, right: 16, bottom: 24, left: 8 }}
+              data={chartRows}
+              margin={{ top: 8, right: 58, bottom: 24, left: 8 }}
               onClick={(state) => {
                 const age =
                   typeof state?.activeLabel === "number"
@@ -312,14 +356,21 @@ export function GrowthCharts({ data, selectedAt = null, onSelect }: GrowthCharts
                 tick={{ fontSize: 12 }}
                 label={{ value: "Âge (mois)", position: "insideBottom", offset: -12, fontSize: 12 }}
               />
-              <YAxis tick={{ fontSize: 12 }} domain={yRange} unit={` ${unit}`} width={72} allowDataOverflow />
+              <YAxis
+                tick={{ fontSize: 12 }}
+                domain={yRange}
+                ticks={ticks}
+                tickFormatter={(value) => formatYTick(active, Number(value))}
+                width={44}
+                allowDataOverflow
+              />
               <Tooltip content={<CustomTooltip metric={active} />} />
               <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: 12 }} itemSorter={null} />
-              {/* −2…+2 corridor: transparent base + span */}
+              {/* Red outside ±3, orange between ±2 and ±3, green between ±2. */}
               <Area
                 type="monotone"
-                dataKey="band_outer_base"
-                stackId="outer"
+                dataKey="band_low_base"
+                stackId="zones"
                 stroke="none"
                 fill="transparent"
                 connectNulls
@@ -329,23 +380,23 @@ export function GrowthCharts({ data, selectedAt = null, onSelect }: GrowthCharts
               />
               <Area
                 type="monotone"
-                dataKey="band_outer"
-                stackId="outer"
+                dataKey="band_low"
+                stackId="zones"
+                stroke="none"
+                fill="var(--danger)"
+                fillOpacity={0.28}
+                connectNulls
+                isAnimationActive={false}
+                legendType="none"
+                tooltipType="none"
+              />
+              <Area
+                type="monotone"
+                dataKey="band_orange_low"
+                stackId="zones"
                 stroke="none"
                 fill="var(--warning)"
-                fillOpacity={0.08}
-                connectNulls
-                isAnimationActive={false}
-                legendType="none"
-                tooltipType="none"
-              />
-              {/* −1…+1 corridor */}
-              <Area
-                type="monotone"
-                dataKey="band_inner_base"
-                stackId="inner"
-                stroke="none"
-                fill="transparent"
+                fillOpacity={0.28}
                 connectNulls
                 isAnimationActive={false}
                 legendType="none"
@@ -353,30 +404,93 @@ export function GrowthCharts({ data, selectedAt = null, onSelect }: GrowthCharts
               />
               <Area
                 type="monotone"
-                dataKey="band_inner"
-                stackId="inner"
+                dataKey="band_green"
+                stackId="zones"
                 stroke="none"
-                fill="var(--medical)"
-                fillOpacity={0.1}
+                fill="var(--success)"
+                fillOpacity={0.28}
                 connectNulls
                 isAnimationActive={false}
                 legendType="none"
                 tooltipType="none"
               />
-              {SD_LINES.map((line) => (
-                <Line
-                  key={line.key}
-                  type="monotone"
-                  dataKey={line.key}
-                  name={line.name}
-                  stroke={line.stroke}
-                  strokeWidth={line.width}
-                  strokeDasharray={line.key === "sd_0" ? undefined : "4 4"}
-                  dot={false}
-                  connectNulls
-                  isAnimationActive={false}
-                />
-              ))}
+              <Area
+                type="monotone"
+                dataKey="band_orange_high"
+                stackId="zones"
+                stroke="none"
+                fill="var(--warning)"
+                fillOpacity={0.28}
+                connectNulls
+                isAnimationActive={false}
+                legendType="none"
+                tooltipType="none"
+              />
+              <Area
+                type="monotone"
+                dataKey="band_high"
+                stackId="zones"
+                stroke="none"
+                fill="var(--danger)"
+                fillOpacity={0.28}
+                connectNulls
+                isAnimationActive={false}
+                legendType="none"
+                tooltipType="none"
+              />
+              {SD_LINES.map((line) => {
+                const endKey = isEndLabelKey(line.key) ? line.key : null;
+                return (
+                  <Line
+                    key={line.key}
+                    type="monotone"
+                    dataKey={line.key}
+                    name={line.name}
+                    stroke={line.stroke}
+                    strokeWidth={line.width}
+                    strokeDasharray={line.key === "sd_0" ? undefined : "4 4"}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
+                    legendType={endKey ? "none" : "line"}
+                  >
+                    {endKey && (
+                      <LabelList
+                        dataKey={line.key}
+                        position="right"
+                        content={(props) => {
+                          const point = props as {
+                            x?: number;
+                            y?: number;
+                            index?: number;
+                            value?: unknown;
+                          };
+                          if (
+                            point.index !== endIndexes[endKey] ||
+                            point.x == null ||
+                            point.y == null ||
+                            typeof point.value !== "number"
+                          ) {
+                            return <g />;
+                          }
+                          return (
+                            <text
+                              x={point.x}
+                              y={placeEndLabel(placedEndLabels, line.name, point.y)}
+                              textAnchor="start"
+                              dominantBaseline="middle"
+                              fontSize={11}
+                              fill={line.stroke}
+                            >
+                              {line.name}
+                            </text>
+                          );
+                        }}
+                      />
+                    )}
+                  </Line>
+                );
+              })}
               <Line
                 type="monotone"
                 dataKey="value"
