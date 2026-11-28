@@ -61,8 +61,54 @@ export function SettingsPage() {
           <Skeleton className="h-64 w-full" />
         )}
         <BackupCard />
+        {import.meta.env.DEV && <DemoSeedCard />}
       </div>
     </>
+  );
+}
+
+function DemoSeedCard() {
+  const { run, pending, error } = useAction();
+  const { push } = useToast();
+  const [summary, setSummary] = useState<string | null>(null);
+
+  const seed = async () => {
+    setSummary(null);
+    const result = await run(() => api.demo.seed());
+    if (!result) return;
+    if (result.already_seeded) {
+      setSummary("Données de démonstration déjà présentes (notes [DEMO]).");
+      push("Démo déjà chargée.");
+      return;
+    }
+    setSummary(
+      `${result.patients_created} patients · ${result.measurements_created} mesures · ` +
+        `${result.consultations_created} consultations · ${result.appointments_created} RDV. ` +
+        `Ouvrez : ${result.patient_names.join(", ")}.`,
+    );
+    push("Données de démonstration chargées.");
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        title="Données de démonstration"
+        description="Réservé au développement local. Charge 3 dossiers fictifs avec courbes de croissance."
+        action={
+          <Button size="sm" variant="outline" onClick={seed} disabled={pending}>
+            {pending ? "Chargement…" : "Charger la démo"}
+          </Button>
+        }
+      />
+      <CardContent className="space-y-3">
+        {error && <Alert variant="error">{error}</Alert>}
+        {summary && <Alert variant="success">{summary}</Alert>}
+        <p className="text-sm text-muted">
+          Patients : Youssef Trabelsi (~18 mois, PC), Sara Gharbi (~4,5 ans), Adam Jebali (~8 ans, IMC).
+          Idempotent — un second clic ne duplique pas.
+        </p>
+      </CardContent>
+    </Card>
   );
 }
 

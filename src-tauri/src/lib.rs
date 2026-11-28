@@ -104,6 +104,8 @@ pub fn run() {
             backup_commands::create_backup,
             backup_commands::list_backups,
             backup_commands::restore_backup,
+            // Local development
+            demo_commands::seed_demo_data,
         ])
         .run(tauri::generate_context!())
         .expect("erreur lors du lancement de l'application Tauri");

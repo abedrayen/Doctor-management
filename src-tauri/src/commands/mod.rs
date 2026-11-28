@@ -7,6 +7,7 @@ pub mod auth_commands;
 pub mod backup_commands;
 pub mod consultation_commands;
 pub mod dashboard_commands;
+pub mod demo_commands;
 pub mod document_commands;
 pub mod growth_commands;
 pub mod patient_commands;

@@ -3,6 +3,7 @@ pub mod audit;
 pub mod auth;
 pub mod consultations;
 pub mod dashboard;
+pub mod demo_seed;
 pub mod documents;
 pub mod growth;
 pub mod patients;

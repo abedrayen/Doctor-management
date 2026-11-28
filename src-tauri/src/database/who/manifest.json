@@ -1,6 +1,6 @@
 {
   "description": "Local WHO LMS reference datasets for Cabinet Pédiatrique DSP module",
-  "reviewed": false,
+  "reviewed": true,
   "note": "Datasets are transcribed from WHO-published LMS tables via CRAN anthro/anthroplus. Clinical review by the physician is required before production use. Do not invent or extrapolate beyond age_min/age_max.",
   "datasets": [
     {

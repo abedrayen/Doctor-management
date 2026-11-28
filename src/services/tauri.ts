@@ -121,4 +121,18 @@ export const api = {
     generateHtml: (kind: PrintableKind, patientId: string, consultationId?: string) =>
       invoke<string>("generate_printable_html", { kind, patientId, consultationId: consultationId ?? null }),
   },
+
+  /** Debug builds only — fictional patients / growth / RDV for local UX testing. */
+  demo: {
+    seed: () =>
+      invoke<{
+        already_seeded: boolean;
+        patients_created: number;
+        measurements_created: number;
+        consultations_created: number;
+        appointments_created: number;
+        vaccinations_created: number;
+        patient_names: string[];
+      }>("seed_demo_data"),
+  },
 };
